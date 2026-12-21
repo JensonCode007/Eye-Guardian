@@ -1,6 +1,12 @@
 name: Signed Android release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to retry
+        required: true
+        type: string
   push:
     tags:
       - 'v*.*.*'
@@ -11,9 +17,22 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Check tag format
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+
       - name: Check out tagged source
         uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+
+      - name: Verify release source
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -27,7 +46,11 @@ jobs:
       - name: Check version, tests and lint before signing
         working-directory: Android
         run: |
-          grep -Fq "versionName \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+          actual=$(awk -F'"' '/^[[:space:]]*versionName[[:space:]]*=/ {print $2}' app/build.gradle.kts)
+          if [[ "v$actual" != "$RELEASE_TAG" ]]; then
+            echo "::error::Gradle version '$actual' does not match '$RELEASE_TAG'"
+            exit 1
+          fi
           bash ./gradlew testDebugUnitTest lintDebug
 
       - name: Decode release keystore
@@ -59,11 +82,11 @@ jobs:
           bytes=$(stat -c %s eye-guardian-test.apk)
           echo "Signed Android APK · $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "Android 8+ · Signed APK ($size) · Commit $GITHUB_SHA"
+            echo "Android 8+ · Signed APK ($size) · Commit $RELEASE_SHA"
             echo ""
             echo "Install **eye-guardian-test.apk** for everyday testing. Keep your existing GitHub installation to update in place."
             echo ""
-            echo "[What's new](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) · [Setup and troubleshooting](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/HELP.md) · [Privacy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/PRIVACY.md)"
+            echo "[What's new](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/CHANGELOG.md) · [Setup and troubleshooting](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/HELP.md) · [Privacy](https://github.com/$GITHUB_REPOSITORY/blob/$RELEASE_TAG/PRIVACY.md)"
           } > notes.md
 
       - name: Publish GitHub Release
@@ -71,5 +94,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" eye-guardian-test.apk SHA256SUMS.txt \
-            --verify-tag --title "Eye Guardian $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" eye-guardian-test.apk SHA256SUMS.txt \
+            --verify-tag --title "Eye Guardian $RELEASE_TAG" --notes-file notes.md
