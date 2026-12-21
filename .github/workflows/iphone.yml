@@ -1,0 +1,43 @@
+name: iPhone test build
+on:
+  push:
+    branches: [feature-branch]
+    paths: ['EyeGuard/**', '.github/workflows/iphone.yml']
+permissions:
+  contents: read
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test offline rules
+        run: |
+          xcrun swiftc EyeGuard/Rules.swift EyeGuard/Tests/Checks.swift -o "$RUNNER_TEMP/checks"
+          "$RUNNER_TEMP/checks"
+      - name: Build iPhone and simulator apps
+        run: bash EyeGuard/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Eye-Guardian-iPhone
+          path: |
+            EyeGuardian-unsigned.ipa
+            SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Launch in iPhone Simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" simulator/EyeGuardian.app
+          xcrun simctl launch "$device" com.jensoncode007.EyeGuardian
+          sleep 6
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/launch.png"
+          xcrun simctl spawn "$device" launchctl list | grep -E '^[0-9]+.*com.jensoncode007.EyeGuardian'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iPhone-preview
+          path: ${{ runner.temp }}/launch.png
