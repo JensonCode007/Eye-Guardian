@@ -2,7 +2,7 @@
 
 ## GitHub test release
 
-- [ ] Replace the privacy-contact placeholder and publish `PRIVACY.md` at a stable HTTPS URL.
+- [ ] Confirm the privacy contact and publish `PRIVACY.md` at a stable HTTPS URL.
 - [ ] Confirm the repository contains no keystore, signing password, personal data, APK dump, or `local.properties`.
 - [ ] Run `testDebugUnitTest`, `lintDebug`, and `assembleInstallable`.
 - [ ] Attach the signed APK and SHA-256 checksum to a versioned GitHub Release.

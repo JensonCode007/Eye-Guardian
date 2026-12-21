@@ -81,14 +81,40 @@ internal data class CustomDistanceProfile(
         return DistanceProfile(
             id = "custom:$id",
             label = name,
-                description = "Custom mode calibrated from your chosen viewing position",
-            tooCloseRatio = ratio,
-            gettingCloseRatio = (ratio * 0.70f).coerceAtLeast(0.12f),
+            description = "Custom mode calibrated from your chosen viewing position",
+            // The saved position is comfortable. Allow for small movements and detector noise.
+            tooCloseRatio = if (calibratedFaceWidthRatio != null) ratio * 1.12f else ratio,
+            gettingCloseRatio = if (calibratedFaceWidthRatio != null) ratio * 1.07f
+                else (ratio * 0.70f).coerceAtLeast(0.12f),
             warningDelayMillis = warningDelayMillis,
             warningCooldownMillis = warningCooldownMillis,
             targetDistanceCm = targetDistanceCm,
             isCustom = true
         )
+    }
+}
+
+/** Short rolling window. Never commit a stale reading after losing the face. */
+internal class DistanceCalibration {
+    private val samples = ArrayDeque<Float>()
+    private var lastAt = -1L
+
+    fun add(value: Float?, now: Long) {
+        if (now - lastAt !in 0L..750L) samples.clear()
+        lastAt = now
+        if (value == null || !value.isFinite() || value <= 0f) {
+            samples.clear()
+            return
+        }
+        if (samples.size == 5) samples.removeFirst()
+        samples.addLast(value)
+    }
+
+    fun position(now: Long): Float? {
+        if (samples.size < 5 || now - lastAt !in 0L..750L) return null
+        val sorted = samples.sorted()
+        val median = sorted[2]
+        return median.takeIf { sorted.last() - sorted.first() <= median * 0.08f }
     }
 }
 

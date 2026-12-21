@@ -1,8 +1,8 @@
 # Eye Guardian Privacy Policy
 
-**Last updated:** 22 October 2026  
+**GitHub test version 0.1.8**
 **App:** Eye Guardian  
-**Privacy contact:** Replace this line with the maintainer's real email address before a public or Play Store release.
+**Privacy contact:** [Ask the maintainer for a private follow-up](https://github.com/JensonCode007/Eye-Guardian/issues/new). The issue is public. Include no personal details, screenshots or logs.
 
 This policy describes the current GitHub test build. It must be reviewed against the exact shipped binary, dependencies, and the jurisdictions where the app is offered. It is not legal advice.
 
@@ -11,6 +11,12 @@ This policy describes the current GitHub test build. It must be reviewed against
 Eye Guardian is designed to work offline. The app has no account, advertising, analytics, remote crash service, or cloud sync. The app does not sell or share the information described below with the developer.
 
 ## Information used on the device
+
+When several faces appear, Eye Guardian uses face size, position and recent movement to estimate which face to follow. It does not identify people or save face images or templates. Public mode is silent about additional faces. Private mode can show a local alert for a second face, including a face in a photo. The alert cannot establish that someone is reading your screen. The mode choice is saved locally. Alert responses are held in memory for the current encounter.
+
+Optional Advanced settings estimate blink frequency using eye openness and head orientation relative to the phone during live preview or user-started background camera protection. Screen brightness is compared with camera scene brightness. These readings are processed in memory and discarded. A custom distance mode stores a relative face-size reference locally.
+
+Wind-down reminders use foreground app timing within a chosen bedtime window. Outdoor check-ins save calendar dates without accessing location. Settings, check-in dates and reminder markers persist until cleared in Settings or through Android app storage controls. Android may show reminder text on the lock screen depending on notification settings.
 
 - **Camera frames:** When distance protection is active and camera permission is granted, frames are analyzed on-device to estimate whether a face is too close. Frames, images, and videos are not saved or uploaded.
 - **App usage summaries:** If the user grants Android usage access, the app reads aggregated foreground-app durations and app labels to produce local summaries. It does not read messages, notification contents, web pages, keystrokes, or in-app activity.
@@ -40,4 +46,4 @@ Eye Guardian is not presented as a children's service and is not a medical devic
 
 ## Changes and contact
 
-Material changes will be reflected in this policy and the release notes. Before Play Store publication, replace the privacy contact placeholder and host this policy at a stable, publicly accessible HTTPS URL.
+Material changes will be reflected in this policy and the release notes. Before Play Store publication, add a dedicated private contact and host this policy at a stable, publicly accessible HTTPS URL.

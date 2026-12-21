@@ -24,6 +24,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Check version, tests and lint before signing
+        working-directory: Android
+        run: |
+          grep -Fq "versionName \"${GITHUB_REF_NAME#v}\"" app/build.gradle.kts
+          bash ./gradlew testDebugUnitTest lintDebug
+
       - name: Decode release keystore
         working-directory: Android
         shell: bash
@@ -41,22 +47,29 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-      - name: Rename release APK
-        working-directory: Android
+      - name: Verify signature and record APK metrics
+        working-directory: Android/app/build/outputs/apk/release
         shell: bash
-        run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/eye-guardian-test.apk
-
-      - name: Create checksum
-        working-directory: Android
-        shell: bash
-        run: sha256sum app/build/outputs/apk/release/eye-guardian-test.apk > SHA256SUMS.txt
+        run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify app-release.apk
+          cp app-release.apk eye-guardian-test.apk
+          sha256sum eye-guardian-test.apk > SHA256SUMS.txt
+          size=$(stat -c %s eye-guardian-test.apk | awk '{printf "%.2f MB", $1/1000000}')
+          bytes=$(stat -c %s eye-guardian-test.apk)
+          echo "Signed Android APK · $bytes bytes" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Android 8+ · Signed APK ($size) · Commit $GITHUB_SHA"
+            echo ""
+            echo "Install **eye-guardian-test.apk** for everyday testing. Keep your existing GitHub installation to update in place."
+            echo ""
+            echo "[What's new](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) · [Setup and troubleshooting](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/HELP.md) · [Privacy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/PRIVACY.md)"
+          } > notes.md
 
       - name: Publish GitHub Release
+        working-directory: Android/app/build/outputs/apk/release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            Android/app/build/outputs/apk/release/eye-guardian-test.apk \
-            Android/SHA256SUMS.txt \
-            --title "Eye Guardian ${GITHUB_REF_NAME}" \
-            --generate-notes
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" eye-guardian-test.apk SHA256SUMS.txt \
+            --verify-tag --title "Eye Guardian $GITHUB_REF_NAME" --notes-file notes.md

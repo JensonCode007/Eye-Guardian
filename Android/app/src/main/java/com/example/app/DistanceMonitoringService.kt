@@ -35,7 +35,96 @@ class DistanceMonitoringService : LifecycleService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val historyStore by lazy { EyeGuardianStore(this) }
+    private val checks by lazy { AdvancedChecks(this) }
+    private val nightWorker = Executors.newSingleThreadExecutor()
     private var cameraProvider: ProcessCameraProvider? = null
+    @Volatile private var profile: DistanceProfile? = null
+    private var generation = 0
+    private var active = false
+    private var destroyed = false
+    private val health = CameraHealth()
+    private val otherFace = ExtraFaceAlert()
+    private val viewerPrefs by lazy { advancedPrefs(this) }
+    private val faceAnswer = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            otherFace.answer(intent.action == IGNORE_FACE, android.os.SystemClock.elapsedRealtime())
+            cancelFaceAlert()
+        }
+    }
+
+    private fun cancelFaceAlert() {
+        getSystemService(NotificationManager::class.java).cancel(FACE_NOTIFICATION)
+    }
+
+    private fun showFaceAlert() {
+        fun reply(action: String) = PendingIntent.getBroadcast(
+            this, FACE_NOTIFICATION, Intent(action).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE
+        )
+        val alert = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_eye)
+            .setContentTitle("Another face detected")
+            .setContentText("Ignore until it leaves the frame? Photos may trigger this.")
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setOnlyAlertOnce(true)
+            .addAction(0, "Yes, ignore", reply(IGNORE_FACE))
+            .addAction(0, "No, check in 30s", reply(RECHECK_FACE))
+            .build()
+        getSystemService(NotificationManager::class.java).notify(FACE_NOTIFICATION, alert)
+    }
+    private val screenReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            reconcile(intent.action == Intent.ACTION_SCREEN_OFF)
+        }
+    }
+
+    private val healthCheck = Runnable { reconcile() }
+
+    private fun unlocked(): Boolean {
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java)
+        return getSystemService(android.os.PowerManager::class.java).isInteractive &&
+            !keyguard.isDeviceLocked && !keyguard.isKeyguardLocked
+    }
+
+    // Screen broadcasts can arrive before keyguard state settles. Recheck even if
+    // USER_PRESENT was missed. Handler callbacks do not wake a sleeping phone.
+    private fun reconcile(forcePause: Boolean = false, manualRetry: Boolean = false) {
+        mainHandler.removeCallbacks(healthCheck)
+        val ready = !destroyed && !forcePause && unlocked()
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (active != ready) {
+            active = ready
+            if (ready) {
+                mainHandler.post(breakCheckRunnable)
+                health.begin(now)
+                startCamera(generation)
+            } else {
+                mainHandler.removeCallbacks(breakCheckRunnable)
+                releaseAnalysis()
+            }
+        } else if (ready && (manualRetry || health.retryDue(now))) {
+            if (manualRetry) health.begin(now)
+            releaseAnalysis()
+            startCamera(generation)
+        }
+        if (destroyed) return
+        publish(if (ready) health.state(now) else ProtectionState.PAUSED)
+        val interactive = getSystemService(android.os.PowerManager::class.java).isInteractive
+        mainHandler.postDelayed(healthCheck, if (interactive) 2000L else 15000L)
+    }
+
+    private fun releaseAnalysis() {
+        otherFace.reset()
+        cancelFaceAlert()
+        generation++
+        imageAnalysis?.let {
+            it.clearAnalyzer()
+            cameraProvider?.unbind(it)
+        }
+        imageAnalysis = null
+        tooCloseSince = 0L
+        notTooCloseSince = 0L
+        checks.resetTracking()
+    }
     private var imageAnalysis: ImageAnalysis? = null
     private lateinit var faceDetector: FaceDetector
     private var tooCloseSince = 0L
@@ -53,18 +142,30 @@ class DistanceMonitoringService : LifecycleService() {
     private val breakCheckRunnable = object : Runnable {
         override fun run() {
             checkForLongAppSession()
-            if (isRunning) mainHandler.postDelayed(this, BREAK_CHECK_INTERVAL_MILLIS)
+            if (checks.outdoorReminder()) {
+                postStatusNotification("Time outside", "If it suits your day, step outside. Log your time in Settings → Advanced.")
+            }
+            if (checks.shouldCheckNight()) nightWorker.execute {
+                val now = System.currentTimeMillis()
+                val minutes = runCatching { nightMinutes(this@DistanceMonitoringService, now) }.getOrNull()
+                if (minutes != null && minutes >= 40) mainHandler.post {
+                    if (active && checks.claimNight(now)) {
+                        postStatusNotification("Time to wind down", "About $minutes minutes of app use since bedtime. Ready for a break?")
+                    }
+                }
+            }
+            if (active) mainHandler.postDelayed(this, BREAK_CHECK_INTERVAL_MILLIS)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        isRunning = true
+        state = ProtectionState.STARTING
         historyStore.setMonitoringActive(true)
         createNotificationChannels()
         startAsForegroundService()
         scheduleTwentyTwentyReminder()
-        mainHandler.post(breakCheckRunnable)
+        profile = historyStore.getActiveDistanceProfile()
 
         faceDetector = FaceDetection.getClient(
             FaceDetectorOptions.Builder()
@@ -72,23 +173,44 @@ class DistanceMonitoringService : LifecycleService() {
                 .build()
         )
 
+        ContextCompat.registerReceiver(this, faceAnswer, android.content.IntentFilter().apply {
+            addAction(IGNORE_FACE)
+            addAction(RECHECK_FACE)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        cancelFaceAlert()
+        ContextCompat.registerReceiver(this, screenReceiver, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        reconcile()
+    }
+
+    private fun startCamera(token: Int) {
         val providerFuture = ProcessCameraProvider.getInstance(this)
         providerFuture.addListener({
-            val provider = providerFuture.get()
+            if (!active || token != generation || !unlocked()) return@addListener
+            val provider = runCatching { providerFuture.get() }.getOrNull() ?: return@addListener
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also {
                     it.setAnalyzer(
                         cameraExecutor,
-                        FaceDistanceAnalyzer(faceDetector, { historyStore.getActiveDistanceProfile() }) { result ->
-                            mainHandler.post { handleDistanceResult(result) }
+                        FaceDistanceAnalyzer(checks, faceDetector, { requireNotNull(profile) }) { result ->
+                            mainHandler.post {
+                                if (!active || generation != token) return@post
+                                if (!result.analysisFailed) {
+                                    health.received(android.os.SystemClock.elapsedRealtime())
+                                    publish(ProtectionState.ACTIVE)
+                                }
+                                handleDistanceResult(result)
+                            }
                         }
                     )
                 }
 
             runCatching {
-                provider.unbindAll()
                 provider.bindToLifecycle(
                     this,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
@@ -97,10 +219,8 @@ class DistanceMonitoringService : LifecycleService() {
                 cameraProvider = provider
                 imageAnalysis = analysis
             }.onFailure {
-                postStatusNotification(
-                    title = "Eye Guardian could not start protection",
-                    text = "Open Eye Guardian and try starting background protection again."
-                )
+                analysis.clearAnalyzer()
+                publish(ProtectionState.RETRYING)
             }
         }, ContextCompat.getMainExecutor(this))
     }
@@ -110,6 +230,7 @@ class DistanceMonitoringService : LifecycleService() {
         // LifecycleOwner to STARTED so CameraX can bind to this service.
         super.onStartCommand(intent, flags, startId)
         when (intent?.action) {
+            ACTION_RETRY -> reconcile(manualRetry = true)
             ACTION_TWENTY_TWENTY_ACKNOWLEDGED -> {
                 dismissTwentyTwentyNotification()
                 historyStore.recordTwentyTwentyCompleted()
@@ -148,6 +269,16 @@ class DistanceMonitoringService : LifecycleService() {
                 historyStore.recordBreakSkipped(breakSessionPackage ?: "unknown")
             }
             ACTION_REFRESH_SETTINGS -> {
+                val updated = historyStore.getActiveDistanceProfile()
+                if (profile != updated) {
+                    profile = updated
+                    tooCloseSince = 0L
+                    notTooCloseSince = 0L
+                    lastWarningAt = 0L
+                    warningSentForCurrentBlock = false
+                    getSystemService(android.app.NotificationManager::class.java)
+                        .cancel(DISTANCE_WARNING_NOTIFICATION_ID)
+                }
                 if (intent.getBooleanExtra(EXTRA_SOUND_CHANGED, false)) {
                     recreateReminderChannels()
                 }
@@ -163,7 +294,7 @@ class DistanceMonitoringService : LifecycleService() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun scheduleTwentyTwentyReminder(delayMillis: Long = reminderIntervalMillis()) {
@@ -433,6 +564,13 @@ class DistanceMonitoringService : LifecycleService() {
     }
 
     private fun handleDistanceResult(result: DistanceResult) {
+        val visible = otherFace.showing
+        val show = otherFace.sample(viewerPrefs.getBoolean(PRIVATE_VIEW, false), result.extraFace,
+            android.os.SystemClock.elapsedRealtime())
+        if (visible != show) {
+            if (show) showFaceAlert() else cancelFaceAlert()
+        }
+        checks.evaluate(result)?.let { postStatusNotification("A moment for your eyes", it) }
         val now = System.currentTimeMillis()
         if (result.ambientLight != lastAmbientLight) {
             lastAmbientLight = result.ambientLight
@@ -455,7 +593,7 @@ class DistanceMonitoringService : LifecycleService() {
             }
         }
 
-        val profile = historyStore.getActiveDistanceProfile()
+        val profile = profile ?: return
         if (result.status == DistanceStatus.TOO_CLOSE) {
             if (tooCloseSince == 0L) tooCloseSince = now
             notTooCloseSince = 0L
@@ -475,23 +613,32 @@ class DistanceMonitoringService : LifecycleService() {
             }
         } else {
             if (notTooCloseSince == 0L) notTooCloseSince = now
-            if (now - notTooCloseSince >= DISTANCE_RECOVERY_MILLIS) {
+            if (profile.isCustom || now - notTooCloseSince >= DISTANCE_RECOVERY_MILLIS) {
                 tooCloseSince = 0L
                 warningSentForCurrentBlock = false
             }
         }
     }
 
-    private fun startAsForegroundService() {
-        val notification = NotificationCompat.Builder(this, MONITORING_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_view)
-            .setContentTitle("Eye Guardian protection is active")
-            .setContentText("Checking phone distance while you use other apps")
-            .setOngoing(true)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(openAppPendingIntent())
-            .build()
+    private fun publish(value: ProtectionState) {
+        if (destroyed || state == value) return
+        state = value
+        getSystemService(NotificationManager::class.java)
+            .notify(MONITORING_NOTIFICATION_ID, monitoringNotification())
+    }
 
+    private fun monitoringNotification() = NotificationCompat.Builder(this, MONITORING_CHANNEL_ID)
+        .setSmallIcon(android.R.drawable.ic_menu_view)
+        .setContentTitle(state.title)
+        .setContentText(state.detail)
+        .setOnlyAlertOnce(true)
+        .setOngoing(true)
+        .setCategory(NotificationCompat.CATEGORY_SERVICE)
+        .setContentIntent(openAppPendingIntent())
+        .build()
+
+    private fun startAsForegroundService() {
+        val notification = monitoringNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
                 MONITORING_NOTIFICATION_ID,
@@ -578,17 +725,21 @@ class DistanceMonitoringService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        unregisterReceiver(screenReceiver)
+        unregisterReceiver(faceAnswer)
+        reconcile(forcePause = true)
+        nightWorker.shutdownNow()
+        checks.close()
         mainHandler.removeCallbacks(breakCheckRunnable)
         dismissBreakNotification()
         twentyTwentyRunnable?.let(mainHandler::removeCallbacks)
         twentyTwentyRunnable = null
         historyStore.setNextTwentyTwentyAt(0L)
-        imageAnalysis?.clearAnalyzer()
-        cameraProvider?.unbindAll()
         if (::faceDetector.isInitialized) faceDetector.close()
         cameraExecutor.shutdown()
         historyStore.setMonitoringActive(false)
-        isRunning = false
+        state = ProtectionState.OFF
         super.onDestroy()
     }
 
@@ -603,6 +754,9 @@ class DistanceMonitoringService : LifecycleService() {
         private const val ACTION_TWENTY_TWENTY_SNOOZED = "com.eyeguardian.app.action.TWENTY_TWENTY_SNOOZED"
         private const val ACTION_BREAK_STARTED = "com.eyeguardian.app.action.BREAK_STARTED"
         private const val ACTION_BREAK_SKIPPED = "com.eyeguardian.app.action.BREAK_SKIPPED"
+        private const val FACE_NOTIFICATION = 4190
+        private const val IGNORE_FACE = "com.eyeguardian.app.IGNORE_FACE"
+        private const val RECHECK_FACE = "com.eyeguardian.app.RECHECK_FACE"
         private const val MONITORING_NOTIFICATION_ID = 4101
         private const val DISTANCE_WARNING_NOTIFICATION_ID = 4102
         private const val STATUS_NOTIFICATION_ID = 4103
@@ -669,7 +823,11 @@ class DistanceMonitoringService : LifecycleService() {
                 }
             )
         }
-        @Volatile
-        var isRunning: Boolean = false
+        const val ACTION_RETRY = "com.eyeguardian.app.action.RETRY_CAMERA"
+        private val current = androidx.compose.runtime.mutableStateOf(ProtectionState.OFF)
+        internal var state: ProtectionState
+            get() = current.value
+            private set(value) { current.value = value }
+        val isRunning get() = state != ProtectionState.OFF
     }
 }

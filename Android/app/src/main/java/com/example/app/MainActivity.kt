@@ -777,7 +777,7 @@ private fun DistanceCard(onStartMonitoring: () -> Unit) {
                         color = appColor(0xFF123B2A)
                     )
                     Text(
-                        text = "Ready when you are",
+                        text = DistanceMonitoringService.state.title,
                         style = MaterialTheme.typography.bodyMedium,
                         color = appColor(0xFF2E7D55)
                     )
@@ -1034,6 +1034,16 @@ private fun SettingsScreen(
         )
     }
 
+    val groups = listOf("Advanced", "Distance & background", "Eye resets", "Break coach",
+        "Sounds", "Profile & theme", "Activity report", "Privacy & diagnostics")
+    val details = listOf("Blink timer, head angle, light and routines", "Profiles, calibration and battery",
+        "20/20 reminder interval", "Long sessions and break timing", "Notification channels",
+        "Personal details and appearance", "Export PDF or JPEG", "Local storage and crash logs")
+    var section by remember { mutableStateOf(-1) }
+    BackHandler(enabled = section >= 0) { section = -1 }
+    val settingsScroll = rememberScrollState()
+    val detailScroll = rememberScrollState()
+    LaunchedEffect(section) { detailScroll.scrollTo(0) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -1042,7 +1052,7 @@ private fun SettingsScreen(
                     listOf(appColor(0xFFF4F0FF), appColor(0xFFE9F5FF), appColor(0xFFFFF1F5))
                 )
             )
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(if (section < 0) settingsScroll else detailScroll)
             .padding(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1050,79 +1060,127 @@ private fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(onClick = onBack) { Text("Back") }
+            OutlinedButton(onClick = { if (section < 0) onBack() else section = -1 }) { Text("Back") }
             Spacer(modifier = Modifier.width(12.dp))
             Text(
-                text = "Settings",
+                text = groups.getOrNull(section) ?: "Settings",
                 style = MaterialTheme.typography.headlineSmall,
                 color = appColor(0xFF163B2A)
             )
         }
 
-        Text(
-            text = "Personalize how Eye Guardian reminds you to care for your eyes. Changes apply the next time background protection is started, or immediately if it is already active.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = appColor(0xFF5F6D65)
-        )
-
-        if (isEditingProfile) {
-            Card(
-                border = glassBorder(),
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE9E4FF).copy(alpha = .82f))
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = if (profileName.isBlank() && profileAge.isBlank()) "Create your profile" else "Edit your profile",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = appColor(0xFF342B67)
-                    )
-                    Text(
-                        text = "Optional details personalize your reports. They stay on this device.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColor(0xFF665E87)
-                    )
-                    OutlinedTextField(
-                        value = profileName,
-                        onValueChange = { profileName = it.take(60) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Name") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = profileAge,
-                        onValueChange = { value -> profileAge = value.filter(Char::isDigit).take(3) },
-                        modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Age (optional)") },
-                        singleLine = true
-                    )
-                    Button(
-                        onClick = {
-                            historyStore.setProfileName(profileName)
-                            historyStore.setProfileAge(profileAge.toIntOrNull())
-                            isEditingProfile = false
-                            Toast.makeText(context, "Profile saved on this device", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = appColor(0xFF6654C7),
-                            contentColor = Color.White
-                        )
-                    ) {
-                        Text("Save profile")
+        if (section < 0) {
+            groups.forEachIndexed { index, label ->
+                Card(onClick = { section = index }, border = glassBorder(),
+                    shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = appColor(if (index == 0) 0xFFEAF4EE else 0xFFFFFFFF))) {
+                    Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.titleMedium, color = appColor(0xFF163B2A))
+                            Text(details[index], style = MaterialTheme.typography.bodyMedium, color = appColor(0xFF5F6D65))
+                        }
+                        Text("›", style = MaterialTheme.typography.headlineSmall, color = appColor(0xFF2E7D55))
                     }
                 }
             }
-        } else {
+        }
+        if (section == 0) AdvancedSettings()
+        if (section == 5) {
+            if (isEditingProfile) {
+                Card(
+                    border = glassBorder(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = appColor(0xFFE9E4FF).copy(alpha = .82f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = if (profileName.isBlank() && profileAge.isBlank()) "Create your profile" else "Edit your profile",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = appColor(0xFF342B67)
+                        )
+                        Text(
+                            text = "Optional details personalize your reports. They stay on this device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColor(0xFF665E87)
+                        )
+                        OutlinedTextField(
+                            value = profileName,
+                            onValueChange = { profileName = it.take(60) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Name") },
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = profileAge,
+                            onValueChange = { value -> profileAge = value.filter(Char::isDigit).take(3) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Age (optional)") },
+                            singleLine = true
+                        )
+                        Button(
+                            onClick = {
+                                historyStore.setProfileName(profileName)
+                                historyStore.setProfileAge(profileAge.toIntOrNull())
+                                isEditingProfile = false
+                                Toast.makeText(context, "Profile saved on this device", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = appColor(0xFF6654C7),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Save profile")
+                        }
+                    }
+                }
+            } else {
+                Card(
+                    border = glassBorder(),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    colors = CardDefaults.cardColors(containerColor = appColor(0xFFE9E4FF).copy(alpha = .82f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = profileName.ifBlank { "Eye Guardian user" },
+                                style = MaterialTheme.typography.titleLarge,
+                                color = appColor(0xFF342B67)
+                            )
+                            Text(
+                                text = if (profileAge.isBlank()) "Age not provided" else "Age $profileAge",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = appColor(0xFF665E87)
+                            )
+                            Text(
+                                text = "Profile details stay on this device",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = appColor(0xFF665E87)
+                            )
+                        }
+                        OutlinedButton(onClick = { isEditingProfile = true }) {
+                            Text("Edit")
+                        }
+                    }
+                }
+            }
+
             Card(
                 border = glassBorder(),
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(26.dp),
-                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE9E4FF).copy(alpha = .82f))
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFEAF4EE).copy(alpha = .88f))
             ) {
                 Row(
                     modifier = Modifier
@@ -1133,503 +1191,482 @@ private fun SettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = profileName.ifBlank { "Eye Guardian user" },
-                            style = MaterialTheme.typography.titleLarge,
-                            color = appColor(0xFF342B67)
+                            text = "Appearance",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = appColor(0xFF163B2A)
                         )
                         Text(
-                            text = if (profileAge.isBlank()) "Age not provided" else "Age $profileAge",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = appColor(0xFF665E87)
-                        )
-                        Text(
-                            text = "Profile details stay on this device",
+                            text = if (isDarkTheme) "Dark glass mode: charcoal surfaces with soft green highlights."
+                            else "Light mode: the warm matcha and cream palette is active.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = appColor(0xFF665E87)
+                            color = appColor(0xFF5F6D65)
                         )
                     }
-                    OutlinedButton(onClick = { isEditingProfile = true }) {
-                        Text("Edit")
+                    Switch(
+                        checked = isDarkTheme,
+                        onCheckedChange = onThemeChanged,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Use dark glass theme"
+                        }
+                    )
+                }
+            }
+
+        }
+        if (section == 1) {
+            ViewerModeCard()
+            ProtectionModeCard(
+                selectedMode = ProtectionMode.fromId(activeDistanceProfile.id.removePrefix("mode:")),
+                customProfileLabel = activeDistanceProfile.label.takeIf { activeDistanceProfile.isCustom },
+                onModeSelected = { mode ->
+                    activeDistanceProfile = mode.asDistanceProfile()
+                    historyStore.setProtectionMode(mode)
+                    if (DistanceMonitoringService.isRunning) {
+                        context.startService(
+                            Intent(context, DistanceMonitoringService::class.java).apply {
+                                action = DistanceMonitoringService.ACTION_REFRESH_SETTINGS
+                            }
+                        )
+                    }
+                }
+            )
+
+            CustomDistanceShortcutCard(onOpenCustomDistance = onOpenCustomDistance)
+
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFF0D8).copy(alpha = .90f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Background reliability",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = appColor(0xFF654719)
+                    )
+                    Text(
+                        text = "Battery optimization can stop camera protection while another app is open. Allowing Eye Guardian to run in the background improves reliability, but you can leave this unchanged.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = appColor(0xFF806D4B)
+                    )
+                    Text(
+                        text = if (batteryOptimizationIgnored) "Battery optimization is already disabled for Eye Guardian."
+                        else "Battery optimization is currently enabled for Eye Guardian.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (batteryOptimizationIgnored) appColor(0xFF2E7D55) else appColor(0xFF8A6500)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }
+                        },
+                        enabled = !batteryOptimizationIgnored
+                    ) {
+                        Text(if (batteryOptimizationIgnored) "Background access ready" else "Improve background reliability")
+                    }
+                    Text(
+                        text = "After a reboot, Android may still require you to open Eye Guardian once before camera protection can resume.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColor(0xFF806D4B)
+                    )
+                }
+            }
+
+        }
+        if (section == 6) {
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE0F2FF).copy(alpha = .86f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Personal activity report",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = appColor(0xFF164A70)
+                    )
+                    Text(
+                        text = "Export locally saved usage, distance warnings, breaks, resets, and game activity for a selected period.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = appColor(0xFF4A6C82)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { pickDate(reportStartMillis) { reportStartMillis = it.coerceAtMost(reportEndMillis) } }
+                        ) {
+                            Text("From\n${formatReportDate(reportStartMillis)}")
+                        }
+                        OutlinedButton(
+                            modifier = Modifier.weight(1f),
+                            onClick = { pickDate(reportEndMillis) { reportEndMillis = it.coerceAtLeast(reportStartMillis) } }
+                        ) {
+                            Text("To\n${formatReportDate(reportEndMillis)}")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { pdfLauncher.launch("eye_guardian_report_${dayKey(reportEndMillis)}.pdf") },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = appColor(0xFF3178C6))
+                        ) { Text("Export PDF") }
+                        OutlinedButton(onClick = { jpegLauncher.launch("eye_guardian_report_${dayKey(reportEndMillis)}.jpg") }) {
+                            Text("Export JPEG")
+                        }
                     }
                 }
             }
-        }
 
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFEAF4EE).copy(alpha = .88f))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        }
+        if (section == 2) {
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFFFFF))
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "20/20 eye reset",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = appColor(0xFF163B2A)
+                            )
+                            Text(
+                                text = "Get a gentle reminder to look far away while background protection is active.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = appColor(0xFF5F6D65)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                twentyTwentyEnabled = !twentyTwentyEnabled
+                                historyStore.setTwentyTwentyEnabled(twentyTwentyEnabled)
+                                refreshMonitoringSettings()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (twentyTwentyEnabled) appColor(0xFF2E7D55) else appColor(0xFFE7ECE9),
+                                contentColor = if (twentyTwentyEnabled) Color.White else appColor(0xFF5F6D65)
+                            )
+                        ) {
+                            Text(if (twentyTwentyEnabled) "On" else "Off")
+                        }
+                    }
+
                     Text(
-                        text = "Appearance",
+                        text = "Reminder interval",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = appColor(0xFF163B2A)
+                    )
+                    intervalOptions.forEach { option ->
+                        val label = if (option == 1L) "1 minute (test)" else "$option minutes"
+                        if (option == intervalMinutes) {
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {},
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = appColor(0xFF2E7D55),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text("Every $label")
+                            }
+                        } else {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    intervalMinutes = option
+                                    historyStore.setTwentyTwentyIntervalMinutes(option)
+                                    refreshMonitoringSettings()
+                                }
+                            ) {
+                                Text("Every $label")
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "When the reminder arrives, “I'm on it” starts the next interval. “Snooze 5 min” dismisses it and brings it back after five minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColor(0xFF718078)
+                    )
+                }
+            }
+
+        }
+        if (section == 3) {
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE8F0FF))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Long-session break coach",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = appColor(0xFF163B2A)
+                            )
+                            Text(
+                                text = "Remind me after continuous use of one app.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = appColor(0xFF5F6D65)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                breakEngineEnabled = !breakEngineEnabled
+                                historyStore.setBreakEngineEnabled(breakEngineEnabled)
+                                refreshMonitoringSettings()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (breakEngineEnabled) appColor(0xFF2E7D55) else appColor(0xFFE7ECE9),
+                                contentColor = if (breakEngineEnabled) Color.White else appColor(0xFF5F6D65)
+                            )
+                        ) {
+                            Text(if (breakEngineEnabled) "On" else "Off")
+                        }
+                    }
+
+                    Text(
+                        text = "Long-session threshold",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = appColor(0xFF163B2A)
+                    )
+                    breakIntervalOptions.forEach { option ->
+                        val label = if (option == 1L) "1 minute (test)" else "$option minutes"
+                        if (option == breakIntervalMinutes) {
+                            Button(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {},
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = appColor(0xFF2E7D55),
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text("After $label of one app")
+                            }
+                        } else {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    breakIntervalMinutes = option
+                                    historyStore.setBreakIntervalMinutes(option)
+                                    refreshMonitoringSettings()
+                                }
+                            ) {
+                                Text("After $label of one app")
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "A manual reset awards +20 XP only after a full 20-minute block. Continuing after the reminder can earn another +20 XP for each additional completed block.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColor(0xFF718078)
+                    )
+                    if (!hasUsageAccess) {
+                        Text(
+                            text = "Usage access is needed to know which app is active and how long the session has lasted.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColor(0xFF8A5200)
+                        )
+                        OutlinedButton(onClick = {
+                            context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                        }) {
+                            Text("Open usage access settings")
+                        }
+                    } else {
+                        Text(
+                            text = "Usage access is enabled. Eye Guardian reads app timing only, not messages or content.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = appColor(0xFF2E7D55)
+                        )
+                    }
+                }
+            }
+
+        }
+        if (section == 4) {
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE4EFFF).copy(alpha = .86f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Reminder sound",
                         style = MaterialTheme.typography.titleMedium,
                         color = appColor(0xFF163B2A)
                     )
                     Text(
-                        text = if (isDarkTheme) "Dark glass mode: charcoal surfaces with soft green highlights."
-                        else "Light mode: the warm matcha and cream palette is active.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Choose one sound for Eye Guardian's distance, 20/20, and break reminders. Android will use it for the notification channels after they refresh.",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = appColor(0xFF5F6D65)
                     )
-                }
-                Switch(
-                    checked = isDarkTheme,
-                    onCheckedChange = onThemeChanged,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Use dark glass theme"
-                    }
-                )
-            }
-        }
-
-        ProtectionModeCard(
-            selectedMode = ProtectionMode.fromId(activeDistanceProfile.id.removePrefix("mode:")),
-            customProfileLabel = activeDistanceProfile.label.takeIf { activeDistanceProfile.isCustom },
-            onModeSelected = { mode ->
-                activeDistanceProfile = mode.asDistanceProfile()
-                historyStore.setProtectionMode(mode)
-                if (DistanceMonitoringService.isRunning) {
-                    context.startService(
-                        Intent(context, DistanceMonitoringService::class.java).apply {
-                            action = DistanceMonitoringService.ACTION_REFRESH_SETTINGS
-                        }
-                    )
-                }
-            }
-        )
-
-        CustomDistanceShortcutCard(onOpenCustomDistance = onOpenCustomDistance)
-
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFF0D8).copy(alpha = .90f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Background reliability",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = appColor(0xFF654719)
-                )
-                Text(
-                    text = "Battery optimization can stop camera protection while another app is open. Allowing Eye Guardian to run in the background improves reliability, but you can leave this unchanged.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = appColor(0xFF806D4B)
-                )
-                Text(
-                    text = if (batteryOptimizationIgnored) "Battery optimization is already disabled for Eye Guardian."
-                    else "Battery optimization is currently enabled for Eye Guardian.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (batteryOptimizationIgnored) appColor(0xFF2E7D55) else appColor(0xFF8A6500)
-                )
-                OutlinedButton(
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                            )
-                        }
-                    },
-                    enabled = !batteryOptimizationIgnored
-                ) {
-                    Text(if (batteryOptimizationIgnored) "Background access ready" else "Improve background reliability")
-                }
-                Text(
-                    text = "After a reboot, Android may still require you to open Eye Guardian once before camera protection can resume.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColor(0xFF806D4B)
-                )
-            }
-        }
-
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFE0F2FF).copy(alpha = .86f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Personal activity report",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = appColor(0xFF164A70)
-                )
-                Text(
-                    text = "Export locally saved usage, distance warnings, breaks, resets, and game activity for a selected period.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = appColor(0xFF4A6C82)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = { pickDate(reportStartMillis) { reportStartMillis = it.coerceAtMost(reportEndMillis) } }
-                    ) {
-                        Text("From\n${formatReportDate(reportStartMillis)}")
-                    }
-                    OutlinedButton(
-                        modifier = Modifier.weight(1f),
-                        onClick = { pickDate(reportEndMillis) { reportEndMillis = it.coerceAtLeast(reportStartMillis) } }
-                    ) {
-                        Text("To\n${formatReportDate(reportEndMillis)}")
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { pdfLauncher.launch("eye_guardian_report_${dayKey(reportEndMillis)}.pdf") },
+                        onClick = { chooseNotificationSound() },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = appColor(0xFF3178C6))
-                    ) { Text("Export PDF") }
-                    OutlinedButton(onClick = { jpegLauncher.launch("eye_guardian_report_${dayKey(reportEndMillis)}.jpg") }) {
-                        Text("Export JPEG")
-                    }
-                }
-            }
-        }
-
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFFFFF))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "20/20 eye reset",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = appColor(0xFF163B2A)
-                        )
-                        Text(
-                            text = "Get a gentle reminder to look far away while background protection is active.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = appColor(0xFF5F6D65)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            twentyTwentyEnabled = !twentyTwentyEnabled
-                            historyStore.setTwentyTwentyEnabled(twentyTwentyEnabled)
-                            refreshMonitoringSettings()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (twentyTwentyEnabled) appColor(0xFF2E7D55) else appColor(0xFFE7ECE9),
-                            contentColor = if (twentyTwentyEnabled) Color.White else appColor(0xFF5F6D65)
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = appColor(0xFFE9769F))
                     ) {
-                        Text(if (twentyTwentyEnabled) "On" else "Off")
+                        Text(if (notificationSoundUri == null) "Choose a custom sound" else "Change custom sound")
                     }
-                }
-
-                Text(
-                    text = "Reminder interval",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = appColor(0xFF163B2A)
-                )
-                intervalOptions.forEach { option ->
-                    val label = if (option == 1L) "1 minute (test)" else "$option minutes"
-                    if (option == intervalMinutes) {
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {},
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = appColor(0xFF2E7D55),
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text("Every $label")
-                        }
-                    } else {
+                    Text(
+                        text = if (notificationSoundUri == null) "Using the device's default notification sound."
+                        else "A custom sound is selected for Eye Guardian reminders.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColor(0xFF718078)
+                    )
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
+                            enabled = openingChannelId == null,
                             onClick = {
-                                intervalMinutes = option
-                                historyStore.setTwentyTwentyIntervalMinutes(option)
-                                refreshMonitoringSettings()
+                            openNotificationChannel(DistanceMonitoringService.ALERT_CHANNEL_ID)
                             }
                         ) {
-                            Text("Every $label")
+                            Text(if (openingChannelId == DistanceMonitoringService.ALERT_CHANNEL_ID) "Opening sound settings…" else "Distance alert sound")
                         }
-                    }
-                }
-
-                Text(
-                    text = "When the reminder arrives, “I'm on it” starts the next interval. “Snooze 5 min” dismisses it and brings it back after five minutes.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColor(0xFF718078)
-                )
-            }
-        }
-
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFE8F0FF))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Long-session break coach",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = appColor(0xFF163B2A)
-                        )
-                        Text(
-                            text = "Remind me after continuous use of one app.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = appColor(0xFF5F6D65)
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            breakEngineEnabled = !breakEngineEnabled
-                            historyStore.setBreakEngineEnabled(breakEngineEnabled)
-                            refreshMonitoringSettings()
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (breakEngineEnabled) appColor(0xFF2E7D55) else appColor(0xFFE7ECE9),
-                            contentColor = if (breakEngineEnabled) Color.White else appColor(0xFF5F6D65)
-                        )
-                    ) {
-                        Text(if (breakEngineEnabled) "On" else "Off")
-                    }
-                }
-
-                Text(
-                    text = "Long-session threshold",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = appColor(0xFF163B2A)
-                )
-                breakIntervalOptions.forEach { option ->
-                    val label = if (option == 1L) "1 minute (test)" else "$option minutes"
-                    if (option == breakIntervalMinutes) {
-                        Button(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {},
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = appColor(0xFF2E7D55),
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text("After $label of one app")
-                        }
-                    } else {
                         OutlinedButton(
-                            modifier = Modifier.fillMaxWidth(),
+                            enabled = openingChannelId == null,
                             onClick = {
-                                breakIntervalMinutes = option
-                                historyStore.setBreakIntervalMinutes(option)
-                                refreshMonitoringSettings()
+                            openNotificationChannel(DistanceMonitoringService.TWENTY_TWENTY_CHANNEL_ID)
                             }
                         ) {
-                            Text("After $label of one app")
+                            Text(if (openingChannelId == DistanceMonitoringService.TWENTY_TWENTY_CHANNEL_ID) "Opening sound settings…" else "20/20 reminder sound")
+                        }
+                        OutlinedButton(
+                            enabled = openingChannelId == null,
+                            onClick = {
+                            openNotificationChannel(DistanceMonitoringService.BREAK_CHANNEL_ID)
+                            }
+                        ) {
+                            Text(if (openingChannelId == DistanceMonitoringService.BREAK_CHANNEL_ID) "Opening sound settings…" else "Break coach sound")
+                        }
+                        if (openingChannelId != null) {
+                            Text(
+                                text = "Opening Android's notification sound settings…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = appColor(0xFF718078)
+                            )
                         }
                     }
                 }
+            }
 
-                Text(
-                    text = "A manual reset awards +20 XP only after a full 20-minute block. Continuing after the reminder can earn another +20 XP for each additional completed block.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColor(0xFF718078)
-                )
-                if (!hasUsageAccess) {
+        }
+        if (section == 7) {
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(26.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFE4EC).copy(alpha = .88f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        text = "Usage access is needed to know which app is active and how long the session has lasted.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColor(0xFF8A5200)
+                        text = "Privacy & local data",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = appColor(0xFF782B4B)
                     )
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                    }) {
-                        Text("Open usage access settings")
-                    }
-                } else {
                     Text(
-                        text = "Usage access is enabled. Eye Guardian reads app timing only, not messages or content.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = appColor(0xFF2E7D55)
+                        text = "Your profile, history, reports, XP, and activity summaries are stored locally. There is no account or cloud sync.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = appColor(0xFF80546A)
                     )
-                }
-            }
-        }
-
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFE4EFFF).copy(alpha = .86f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Reminder sound",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = appColor(0xFF163B2A)
-                )
-                Text(
-                    text = "Choose one sound for Eye Guardian's distance, 20/20, and break reminders. Android will use it for the notification channels after they refresh.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = appColor(0xFF5F6D65)
-                )
-                Button(
-                    onClick = { chooseNotificationSound() },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = appColor(0xFFE9769F))
-                ) {
-                    Text(if (notificationSoundUri == null) "Choose a custom sound" else "Change custom sound")
-                }
-                Text(
-                    text = if (notificationSoundUri == null) "Using the device's default notification sound."
-                    else "A custom sound is selected for Eye Guardian reminders.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColor(0xFF718078)
-                )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     OutlinedButton(
-                        enabled = openingChannelId == null,
-                        onClick = {
-                        openNotificationChannel(DistanceMonitoringService.ALERT_CHANNEL_ID)
-                        }
+                        onClick = { showClearConfirm = true },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColor(0xFFB33E68))
                     ) {
-                        Text(if (openingChannelId == DistanceMonitoringService.ALERT_CHANNEL_ID) "Opening sound settings…" else "Distance alert sound")
+                        Text("Clear saved history and profile")
                     }
-                    OutlinedButton(
-                        enabled = openingChannelId == null,
-                        onClick = {
-                        openNotificationChannel(DistanceMonitoringService.TWENTY_TWENTY_CHANNEL_ID)
-                        }
-                    ) {
-                        Text(if (openingChannelId == DistanceMonitoringService.TWENTY_TWENTY_CHANNEL_ID) "Opening sound settings…" else "20/20 reminder sound")
-                    }
-                    OutlinedButton(
-                        enabled = openingChannelId == null,
-                        onClick = {
-                        openNotificationChannel(DistanceMonitoringService.BREAK_CHANNEL_ID)
-                        }
-                    ) {
-                        Text(if (openingChannelId == DistanceMonitoringService.BREAK_CHANNEL_ID) "Opening sound settings…" else "Break coach sound")
-                    }
-                    if (openingChannelId != null) {
-                        Text(
-                            text = "Opening Android's notification sound settings…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = appColor(0xFF718078)
-                        )
+                    TextButton(onClick = { showPrivacyPolicy = true }) {
+                        Text("Read privacy policy", color = appColor(0xFFB33E68))
                     }
                 }
             }
-        }
 
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFFFE4EC).copy(alpha = .88f))
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            Card(
+                border = glassBorder(),
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = appColor(0xFFE8F0FF).copy(alpha = .82f))
             ) {
-                Text(
-                    text = "Privacy & local data",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = appColor(0xFF782B4B)
-                )
-                Text(
-                    text = "Your profile, history, reports, XP, and activity summaries are stored locally. There is no account or cloud sync.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = appColor(0xFF80546A)
-                )
-                OutlinedButton(
-                    onClick = { showClearConfirm = true },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = appColor(0xFFB33E68))
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Clear saved history and profile")
-                }
-                TextButton(onClick = { showPrivacyPolicy = true }) {
-                    Text("Read privacy policy", color = appColor(0xFFB33E68))
+                    Text("Diagnostics", style = MaterialTheme.typography.titleMedium, color = appColor(0xFF164A70))
+                    Text(
+                        "Crash logs stay in this app's private storage and are never uploaded. They help diagnose failures during testing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = appColor(0xFF4A6C82)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Saved reports: $crashLogCount", color = appColor(0xFF164A70))
+                        OutlinedButton(
+                            onClick = {
+                                LocalCrashLogger.clear(context)
+                                crashLogCount = 0
+                                Toast.makeText(context, "Crash logs cleared", Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = crashLogCount > 0,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = appColor(0xFF164A70))
+                        ) { Text("Clear logs") }
+                    }
                 }
             }
-        }
 
-        Card(
-            border = glassBorder(),
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            colors = CardDefaults.cardColors(containerColor = appColor(0xFFE8F0FF).copy(alpha = .82f))
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("Diagnostics", style = MaterialTheme.typography.titleMedium, color = appColor(0xFF164A70))
-                Text(
-                    "Crash logs stay in this app's private storage and are never uploaded. They help diagnose failures during testing.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = appColor(0xFF4A6C82)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Saved reports: $crashLogCount", color = appColor(0xFF164A70))
-                    OutlinedButton(
-                        onClick = {
-                            LocalCrashLogger.clear(context)
-                            crashLogCount = 0
-                            Toast.makeText(context, "Crash logs cleared", Toast.LENGTH_SHORT).show()
-                        },
-                        enabled = crashLogCount > 0,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = appColor(0xFF164A70))
-                    ) { Text("Clear logs") }
-                }
-            }
         }
-
-        Text(
-            text = "Completed resets: ${historyStore.getTwentyTwentyCompletedCount()}  •  Snoozed: ${historyStore.getTwentyTwentySnoozeCount()}",
-            style = MaterialTheme.typography.bodySmall,
-            color = appColor(0xFF718078)
-        )
+        if (section == 2) {
+            Text(
+                text = "Completed resets: ${historyStore.getTwentyTwentyCompletedCount()}  •  Snoozed: ${historyStore.getTwentyTwentySnoozeCount()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = appColor(0xFF718078)
+            )
+        }
     }
 
     if (showClearConfirm) {
@@ -1637,7 +1674,7 @@ private fun SettingsScreen(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("Clear local data?") },
             text = {
-                Text("This removes your profile, saved usage, distance warnings, breaks, resets, XP, streaks, and game scores from this phone. This cannot be undone.")
+                Text("This removes advanced settings, outdoor logs, your profile, saved usage, distance warnings, breaks, resets, XP, streaks, and game scores from this phone. This cannot be undone.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -1668,6 +1705,7 @@ private fun SettingsScreen(
                 ) {
                     Text("Eye Guardian is designed to work offline. It has no account, advertising, analytics, cloud sync, or remote crash upload.")
                     Text("Camera frames are analyzed on-device for distance protection and are not saved. Usage access is used only for aggregated foreground-app durations; the app does not read messages, page contents, or in-app activity.")
+                    Text("Optional checks use eye openness, head angle and brightness in memory. Wind-down uses app timing. Outdoor dates and settings stay on this phone.")
                     Text("Profile details, reminders, activity summaries, warnings, rewards, games, reports, and crash diagnostics stay in this app's private storage. Reports leave the app only when you explicitly export them to a destination you choose.")
                     Text("You can clear local history, profile, rewards, games, and crash logs from Settings. This app is a wellness aid, not medical advice or a diagnosis.")
                     Text("Full policy: PRIVACY.md in the Eye Guardian repository.", color = appColor(0xFF2E7D55))
@@ -1696,13 +1734,43 @@ private fun DistanceLabScreen(
         )
     }
     var latestResult by remember { mutableStateOf(DistanceResult.unknown()) }
+    val checks = remember(context) { AdvancedChecks(context) }
+    var tip by remember { mutableStateOf<String?>(null) }
+    var rate by remember { mutableStateOf<Int?>(null) }
+    var tracking by remember { mutableStateOf("") }
+    val optimized = remember(checks) { checks.optimized() }
+    val previewStats = remember(checks) { PreviewStats() }
+    var analysisRate by remember { mutableStateOf("Measuring…") }
+    LaunchedEffect(tip) {
+        if (tip != null) {
+            kotlinx.coroutines.delay(10000)
+            tip = null
+        }
+    }
     var lightAssistEnabled by remember { mutableStateOf(false) }
     var showDistanceWarning by remember { mutableStateOf(false) }
     var lastLocalWarningAt by remember { mutableStateOf(0L) }
     var permissionMessage by remember { mutableStateOf<String?>(null) }
     val historyStore = remember(context) { EyeGuardianStore(context) }
     var activeDistanceProfile by remember { mutableStateOf(historyStore.getActiveDistanceProfile()) }
-    var backgroundMonitoring by remember { mutableStateOf(DistanceMonitoringService.isRunning) }
+    val protection = DistanceMonitoringService.state
+    val backgroundMonitoring = protection != ProtectionState.OFF
+    val viewerPrefs = remember(context) { advancedPrefs(context) }
+    val extraAlert = remember(backgroundMonitoring) { ExtraFaceAlert() }
+    var askAboutFace by remember(backgroundMonitoring) { mutableStateOf(false) }
+    if (askAboutFace) {
+        fun answer(ignore: Boolean) {
+            extraAlert.answer(ignore, android.os.SystemClock.elapsedRealtime())
+            askAboutFace = false
+        }
+        AlertDialog(
+            onDismissRequest = { answer(false) },
+            title = { Text("Another face detected") },
+            text = { Text("Ignore this extra face until it leaves the frame? A photo can also trigger this alert.") },
+            confirmButton = { TextButton(onClick = { answer(true) }) { Text("Yes, ignore") } },
+            dismissButton = { TextButton(onClick = { answer(false) }) { Text("No, check in 30s") } }
+        )
+    }
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1715,7 +1783,6 @@ private fun DistanceLabScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            backgroundMonitoring = true
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, DistanceMonitoringService::class.java)
@@ -1735,7 +1802,6 @@ private fun DistanceLabScreen(
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            backgroundMonitoring = true
             ContextCompat.startForegroundService(
                 context,
                 Intent(context, DistanceMonitoringService::class.java)
@@ -1789,11 +1855,19 @@ private fun DistanceLabScreen(
         }
 
         Text(
-            text = "Keep your face centered and move the phone slowly. This first version learns a broad near/far signal from face size; it does not claim an exact centimetre measurement.",
+            text = "Keep your face centered. Distance is estimated from face size.",
             style = MaterialTheme.typography.bodyMedium,
             color = appColor(0xFF5F6D65)
         )
 
+        if (!backgroundMonitoring && hasCameraPermission) {
+            Text(
+                text = (if (optimized) "Optimization mode (Beta)" else "Standard mode") + " · " + analysisRate,
+                style = MaterialTheme.typography.labelLarge,
+                color = appColor(0xFF2E7D55)
+            )
+        }
+        ViewerModeCard()
         ProtectionModeCard(
             selectedMode = ProtectionMode.fromId(activeDistanceProfile.id.removePrefix("mode:")),
             customProfileLabel = activeDistanceProfile.label.takeIf { activeDistanceProfile.isCustom },
@@ -1860,12 +1934,12 @@ private fun DistanceLabScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Background protection is active",
+                            text = protection.title,
                             style = MaterialTheme.typography.titleMedium,
                             color = appColor(0xFF163B2A)
                         )
                         Text(
-                            text = "You can switch to Instagram, WhatsApp, or another app. Eye Guardian will keep checking distance and show a notification with sound and vibration if you stay too close.",
+                            text = protection.detail,
                             style = MaterialTheme.typography.bodyMedium,
                             color = appColor(0xFF5F6D65)
                         )
@@ -1874,8 +1948,13 @@ private fun DistanceLabScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = appColor(0xFF718078)
                         )
+                        if (protection == ProtectionState.RETRYING) {
+                            OutlinedButton(onClick = {
+                                context.startService(Intent(context, DistanceMonitoringService::class.java)
+                                    .setAction(DistanceMonitoringService.ACTION_RETRY))
+                            }) { Text("Retry camera now") }
+                        }
                         OutlinedButton(onClick = {
-                            backgroundMonitoring = false
                             context.stopService(Intent(context, DistanceMonitoringService::class.java))
                         }) {
                             Text("Stop background protection")
@@ -1904,14 +1983,36 @@ private fun DistanceLabScreen(
                         .aspectRatio(3f / 4f)
                         .clip(RoundedCornerShape(20.dp)),
                     protectionProfile = activeDistanceProfile,
-                    onDistanceResult = { latestResult = it }
+                    onDistanceResult = {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        previewStats.sample(now)?.let { rateText -> analysisRate = rateText }
+                        askAboutFace = extraAlert.sample(viewerPrefs.getBoolean(PRIVATE_VIEW, false), it.extraFace, now)
+                        // Every sample reaches reminder logic. Only throttle cosmetic updates.
+                        checks.evaluate(it)?.let { message -> tip = message }
+                        val changed = latestResult.status != it.status || latestResult.ambientLight != it.ambientLight
+                        if (!optimized || changed || now >= previewStats.nextPaint) {
+                            previewStats.nextPaint = now + 250L
+                            latestResult = it.copy(pose = null, faceWidthRatio = null)
+                            rate = checks.tracker.rate
+                            val face = it.pose
+                            tracking = if (face == null) "Waiting for a clear face" else listOfNotNull(
+                                if (checks.blinks() && checks.tracker.remaining > 0) "Blink in ${checks.tracker.remaining}s" else null,
+                                if (checks.blinks()) "Blinks detected · ${checks.tracker.detected}" else null,
+                                if (checks.tiltEnabled()) "Roll ${face.roll.toInt()}° · pitch ${face.pitch.toInt()}° · tilt ${checks.tracker.tiltSeconds}/10s" else null
+                            ).joinToString("\n")
+                        }
+                    }
                 )
+                if (checks.blinks() || checks.tiltEnabled()) Text(tracking, color = appColor(0xFF163B2A))
+                tip?.let { Text(it, color = appColor(0xFF163B2A)) }
                 DistanceStatusCard(
                     result = latestResult,
                     lightAssistEnabled = lightAssistEnabled,
                     onToggleLightAssist = { lightAssistEnabled = !lightAssistEnabled }
                 )
                 AmbientLightBanner(level = latestResult.ambientLight)
+                if (checks.blinks()) Text(rate?.let { "Estimated blinks last minute · $it" }
+                    ?: "Counting blinks · face the camera for one minute", color = appColor(0xFF163B2A))
                 Button(
                     onClick = { startBackgroundMonitoring() },
                     colors = ButtonDefaults.buttonColors(
@@ -2099,7 +2200,8 @@ private fun CustomDistanceProfilesScreen(
     var isCalibrating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var calibratedFaceWidthRatio by remember { mutableStateOf<Float?>(null) }
-    var calibrationResult by remember { mutableStateOf(DistanceResult.unknown()) }
+    val calibration = remember(isCalibrating) { DistanceCalibration() }
+    var readyToSet by remember(isCalibrating) { mutableStateOf(false) }
     var warningDelay by remember { mutableStateOf(5_000L) }
     var warningCooldown by remember { mutableStateOf(90_000L) }
     var hasCameraPermission by remember {
@@ -2136,7 +2238,6 @@ private fun CustomDistanceProfilesScreen(
         editingId = profile?.id
         name = profile?.name ?: ""
         calibratedFaceWidthRatio = profile?.calibratedFaceWidthRatio
-        calibrationResult = DistanceResult.unknown()
         isCalibrating = false
         warningDelay = profile?.warningDelayMillis ?: 5_000L
         warningCooldown = profile?.warningCooldownMillis ?: 90_000L
@@ -2206,14 +2307,16 @@ private fun CustomDistanceProfilesScreen(
                     if (isCalibrating) {
                         if (hasCameraPermission) {
                             CameraPreview(
+                                calibrating = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(3f / 4f)
                                     .clip(RoundedCornerShape(20.dp)),
                                 protectionProfile = ProtectionMode.READING.asDistanceProfile(),
                                 onDistanceResult = { result ->
-                                    calibrationResult = result
-                                    result.faceWidthRatio?.let { calibratedFaceWidthRatio = it }
+                                    val now = android.os.SystemClock.elapsedRealtime()
+                                    calibration.add(result.faceWidthRatio, now)
+                                    readyToSet = calibration.position(now) != null
                                 }
                             )
                             Card(
@@ -2229,7 +2332,7 @@ private fun CustomDistanceProfilesScreen(
                                         color = appColor(0xFF164A70)
                                     )
                                     Text(
-                                        text = calibrationResult.message,
+                                        text = if (readyToSet) "Ready to set" else "Hold steady in good light with one face visible.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = appColor(0xFF5F6D65)
                                     )
@@ -2242,8 +2345,14 @@ private fun CustomDistanceProfilesScreen(
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
-                                    enabled = calibratedFaceWidthRatio != null,
+                                    enabled = readyToSet,
                                     onClick = {
+                                        val position = calibration.position(android.os.SystemClock.elapsedRealtime())
+                                        if (position == null) {
+                                            readyToSet = false
+                                            return@Button
+                                        }
+                                        calibratedFaceWidthRatio = position
                                         isCalibrating = false
                                         Toast.makeText(context, "Viewing position set", Toast.LENGTH_SHORT).show()
                                     },
@@ -2318,6 +2427,7 @@ private fun CustomDistanceProfilesScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
+                            enabled = !isCalibrating,
                             onClick = {
                                 if (calibratedFaceWidthRatio == null) {
                                     Toast.makeText(context, "Calibrate the viewing position first", Toast.LENGTH_SHORT).show()
@@ -2584,6 +2694,7 @@ private fun LightAssistEffect(enabled: Boolean) {
 
 @Composable
 private fun CameraPreview(
+    calibrating: Boolean = false,
     modifier: Modifier = Modifier,
     protectionProfile: DistanceProfile = ProtectionMode.READING.asDistanceProfile(),
     onDistanceResult: (DistanceResult) -> Unit
@@ -2593,6 +2704,7 @@ private fun CameraPreview(
     val latestOnDistanceResult by rememberUpdatedState(onDistanceResult)
     val cameraSession = remember(context, lifecycleOwner) {
         CameraSession(
+            calibrating = calibrating,
             context = context,
             lifecycleOwner = lifecycleOwner,
             protectionProfile = protectionProfile,
@@ -2619,6 +2731,7 @@ private fun CameraPreview(
 
 @SuppressLint("UnsafeOptInUsageError")
 private class CameraSession(
+    private val calibrating: Boolean,
     context: Context,
     private val lifecycleOwner: LifecycleOwner,
     protectionProfile: DistanceProfile,
@@ -2628,6 +2741,7 @@ private class CameraSession(
         scaleType = PreviewView.ScaleType.FILL_CENTER
     }
 
+    private val checks = AdvancedChecks(context)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val faceDetector: FaceDetector = FaceDetection.getClient(
@@ -2636,6 +2750,7 @@ private class CameraSession(
             .build()
     )
     private var cameraProvider: ProcessCameraProvider? = null
+    private var boundPreview: CameraPreviewUseCase? = null
     private var imageAnalysis: ImageAnalysis? = null
     @Volatile private var activeProtectionProfile: DistanceProfile = protectionProfile
     @Volatile private var closed = false
@@ -2659,14 +2774,13 @@ private class CameraSession(
                 .also {
                     it.setAnalyzer(
                         cameraExecutor,
-                        FaceDistanceAnalyzer(faceDetector, { activeProtectionProfile }) { result ->
-                            mainHandler.post { onDistanceResult(result) }
+                        FaceDistanceAnalyzer(checks, faceDetector, { activeProtectionProfile }, calibrating) { result ->
+                            mainHandler.post { if (!closed) onDistanceResult(result) }
                         }
                     )
                 }
 
             try {
-                provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
                     CameraSelector.DEFAULT_FRONT_CAMERA,
@@ -2675,6 +2789,7 @@ private class CameraSession(
                 )
                 cameraProvider = provider
                 imageAnalysis = analysis
+                boundPreview = preview
             } catch (_: Exception) {
                 mainHandler.post {
                     onDistanceResult(DistanceResult.unknown("The front camera could not be opened."))
@@ -2686,7 +2801,10 @@ private class CameraSession(
     fun close() {
         closed = true
         imageAnalysis?.clearAnalyzer()
-        cameraProvider?.unbindAll()
+        checks.close()
+        imageAnalysis?.let { analysis ->
+            boundPreview?.let { preview -> cameraProvider?.unbind(preview, analysis) }
+        }
         faceDetector.close()
         cameraExecutor.shutdown()
     }
@@ -2694,14 +2812,33 @@ private class CameraSession(
 
 @SuppressLint("UnsafeOptInUsageError")
 internal class FaceDistanceAnalyzer(
+    private val checks: AdvancedChecks,
     private val faceDetector: FaceDetector,
     private val protectionProfileProvider: () -> DistanceProfile = { ProtectionMode.READING.asDistanceProfile() },
+    private val calibrating: Boolean = false,
     private val onResult: (DistanceResult) -> Unit
 ) : ImageAnalysis.Analyzer {
+    private val focus = ViewerFocus()
     private var lastFaceResult: DistanceResult? = null
     private var lastFaceDetectedAt: Long = 0L
 
+    private val pacing = AnalysisPacing()
+    private var lastFrame = -1000L
+
+    private fun deliver(result: DistanceResult) {
+        pacing.record(android.os.SystemClock.elapsedRealtime(), result.status)
+        onResult(result)
+    }
+
     override fun analyze(imageProxy: ImageProxy) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val optimized = !calibrating && checks.optimized()
+        val delay = pacing.delayMs(now, optimized, checks.blinks(), optimized && checks.tiltEnabled())
+        if (now - lastFrame < delay) {
+            imageProxy.close()
+            return
+        }
+        lastFrame = now
         val mediaImage = imageProxy.image
         if (mediaImage == null) {
             imageProxy.close()
@@ -2710,7 +2847,7 @@ internal class FaceDistanceAnalyzer(
 
         val ambientLight = ambientLightLevelFromLuma(averageLuma(imageProxy))
         if (ambientLight == AmbientLightLevel.DIM) {
-            onResult(DistanceResult.lowLight(ambientLight))
+            deliver(DistanceResult.lowLight(ambientLight))
             imageProxy.close()
             return
         }
@@ -2720,13 +2857,14 @@ internal class FaceDistanceAnalyzer(
             imageProxy.imageInfo.rotationDegrees
         )
 
-        faceDetector.process(inputImage)
+        checks.detector(faceDetector).process(inputImage)
             .addOnSuccessListener { faces ->
+                val currentProfile = protectionProfileProvider()
                 val result = when {
                     faces.isEmpty() -> {
                         val recentResult = lastFaceResult
                         if (
-                            recentResult?.status == DistanceStatus.TOO_CLOSE &&
+                            !currentProfile.isCustom && recentResult?.status == DistanceStatus.TOO_CLOSE &&
                             System.currentTimeMillis() - lastFaceDetectedAt < 6_000L
                         ) {
                             DistanceResult(
@@ -2739,25 +2877,33 @@ internal class FaceDistanceAnalyzer(
                             DistanceResult.unknown("Move into the camera view.", ambientLight)
                         }
                     }
-                    faces.size > 1 -> DistanceResult.unknown("More than one face detected.", ambientLight)
+                    calibrating && faces.size > 1 ->
+                        DistanceResult.unknown("Calibrate with just your face in view.", ambientLight)
                     else -> {
-                        val faceWidthRatio = faces.first().boundingBox.width().toFloat() /
-                            inputImage.width.toFloat()
+                        val rotated = inputImage.rotationDegrees % 180 != 0
+                        val width = if (rotated) inputImage.height else inputImage.width
+                        val height = if (rotated) inputImage.width else inputImage.height
+                        val index = focus.pick(faces.map { face ->
+                            val box = face.boundingBox
+                            FaceBox(box.exactCenterX() / width, box.exactCenterY() / height, box.width().toFloat() / width)
+                        }, android.os.SystemClock.elapsedRealtime())
+                        val viewer = faces[index]
+                        // Preserve the original denominator for previously saved calibrations.
                         DistanceResult.fromFaceWidthRatio(
-                            faceWidthRatio,
-                            protectionProfileProvider(),
+                            viewer.boundingBox.width().toFloat() / inputImage.width,
+                            currentProfile,
                             ambientLight
-                        )
+                        ).copy(pose = checks.pose(viewer), extraFace = faces.size > 1)
                     }
                 }
-                if (faces.size == 1) {
+                if (result.faceWidthRatio != null) {
                     lastFaceResult = result
                     lastFaceDetectedAt = System.currentTimeMillis()
                 }
-                onResult(result)
+                deliver(result)
             }
             .addOnFailureListener {
-                onResult(DistanceResult.unknown("Face detection is temporarily unavailable.", ambientLight))
+                deliver(DistanceResult.unknown("Face detection is temporarily unavailable.", ambientLight).copy(analysisFailed = true))
             }
             .addOnCompleteListener {
                 imageProxy.close()
@@ -2772,12 +2918,11 @@ internal class FaceDistanceAnalyzer(
         val sampleStep = maxOf(1, buffer.remaining() / 800)
         var total = 0L
         var samples = 0
-        while (buffer.hasRemaining()) {
-            total += buffer.get().toInt() and 0xFF
+        var offset = buffer.position()
+        while (offset < buffer.limit()) {
+            total += buffer.get(offset).toInt() and 0xFF
             samples++
-            repeat(sampleStep - 1) {
-                if (buffer.hasRemaining()) buffer.get()
-            }
+            offset += sampleStep
         }
         return if (samples == 0) 255f else total.toFloat() / samples
     }
@@ -2796,7 +2941,10 @@ internal data class DistanceResult(
     val message: String,
     val detail: String,
     val ambientLight: AmbientLightLevel = AmbientLightLevel.UNKNOWN,
-    val faceWidthRatio: Float? = null
+    val faceWidthRatio: Float? = null,
+    val pose: Pose? = null,
+    val analysisFailed: Boolean = false,
+    val extraFace: Boolean = false
 ) {
     companion object {
         fun unknown(
@@ -3150,6 +3298,7 @@ internal class EyeGuardianStore(context: Context) {
     }
 
     fun clearPersonalData() {
+        advancedPrefs(appContext).edit().clear().apply()
         preferences.edit()
             .remove(KEY_USAGE)
             .remove(KEY_WARNINGS)
@@ -3170,6 +3319,8 @@ internal class EyeGuardianStore(context: Context) {
             .apply()
         LocalCrashLogger.clear(appContext)
     }
+
+    fun outdoorDays(): Set<String> = advancedPrefs(appContext).getStringSet("outside", emptySet()).orEmpty()
 
     fun saveUsage(record: DailyUsageRecord) {
         val records = readUsageRecords()
@@ -5256,7 +5407,7 @@ private fun buildGamificationState(
         .map { it.dateKey }
     val completedResetDates = store.readTwentyTwentyCompletedRecords()
         .map { it.dateKey }
-    val habitDates = (completedBreakDates + completedResetDates).toSet()
+    val habitDates = (completedBreakDates + completedResetDates + store.outdoorDays()).toSet()
     val recordDates = usageRecords.map { it.dateKey }.toSet()
     val todayKey = dayKey(nowMillis)
     var dayOffset = if (todayKey in habitDates) 0 else 1
@@ -5267,7 +5418,7 @@ private fun buildGamificationState(
     }
 
     val xp = (
-        usageRecords.size * 10 +
+        (store.outdoorDays().size + usageRecords.size) * 10 +
             warningCount * 5 +
             gameResults.size * 15 +
             completedBreaks * 20 +
@@ -5343,6 +5494,14 @@ private fun startOfDayMillis(daysAgo: Int): Long {
         set(Calendar.SECOND, 0)
         set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+}
+
+internal fun nightMinutes(context: Context, now: Long): Long? {
+    val start = advancedPrefs(context).bedtime(now) ?: return null
+    if (now - start < 40 * 60_000L || !usageAccessGranted(context)) return null
+    val intervals = readForegroundIntervals(context.getSystemService(UsageStatsManager::class.java),
+        start - 3600000L, now, ignoredUsagePackages(context))
+    return clipForegroundIntervals(intervals, start, now).sumOf { it.end - it.start } / 60000
 }
 
 private fun readForegroundIntervals(
@@ -5543,7 +5702,7 @@ private fun ProgressCard() {
             .count { it.dateKey == today }
         val hasCheckIn = historyStore.readUsageRecords().any { it.dateKey == today }
         val totalBreaks = completedBreaks + completedResets
-        val todayXp = totalBreaks * 20 + if (hasCheckIn) 10 else 0
+        val todayXp = totalBreaks * 20 + (if (today in historyStore.outdoorDays()) 10 else 0) + if (hasCheckIn) 10 else 0
         val streak = buildGamificationState(historyStore).currentStreakDays
         Triple(totalBreaks, todayXp, streak)
     }

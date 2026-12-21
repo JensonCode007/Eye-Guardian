@@ -28,8 +28,8 @@ android {
         applicationId = "com.eyeguardian.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.1.7"
+        versionCode = 8
+        versionName = "0.1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -59,6 +59,7 @@ android {
             // debug APK, this variant is not marked testOnly, and unlike release
             // it keeps runtime classes for camera/ML Kit diagnostics.
             initWith(getByName("debug"))
+            applicationIdSuffix = ".test"
             matchingFallbacks += listOf("debug")
             isDebuggable = true
             isMinifyEnabled = false
