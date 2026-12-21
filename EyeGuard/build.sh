@@ -7,7 +7,8 @@ build_app() {
     xcrun --sdk "$sdk" swiftc -swift-version 5 -target "$target" -sdk "$(xcrun --sdk "$sdk" --show-sdk-path)" \
         -module-name EyeGuardian -parse-as-library -O EyeGuard/*.swift -o "$app/EyeGuardian"
     cp EyeGuard/Info.plist "$app/"
-    plutil -replace CFBundleSupportedPlatforms.0 -string "$platform" "$app/Info.plist"
+    plutil -replace CFBundleSupportedPlatforms -json "[\"$platform\"]" "$app/Info.plist"
+    test "$(plutil -extract CFBundleSupportedPlatforms.0 raw "$app/Info.plist")" = "$platform"
     plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER:-1}" "$app/Info.plist"
     plutil -lint "$app/Info.plist"
     for size in 120 180; do

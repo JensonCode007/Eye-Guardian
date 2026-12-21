@@ -36,6 +36,7 @@ struct Journal: Codable {
 final class Store: ObservableObject {
     @Published var data: Journal {
         didSet {
+            guard !blocked else { return }
             do {
                 let encoded = try JSONEncoder().encode(data)
                 try encoded.write(to: url, options: [.atomic, .completeFileProtection])
@@ -48,6 +49,7 @@ final class Store: ObservableObject {
     }
     @Published var notice = ""
     private let url: URL
+    private var blocked = false
     init() {
         let path = URL.applicationSupportDirectory.appending(path: "journal.json")
         url = path
@@ -58,7 +60,8 @@ final class Store: ObservableObject {
             } else { data = Journal() }
         } catch {
             data = Journal()
-            notice = "History could not be loaded. Check device storage before continuing."
+            blocked = true
+            notice = "History could not be loaded. Saving is paused to protect your data. Reopen after unlocking or clear history to reset."
         }
     }
 
@@ -121,6 +124,7 @@ final class Store: ObservableObject {
     func reset() {
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        blocked = false
         data = Journal()
     }
 }

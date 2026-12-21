@@ -30,6 +30,7 @@ struct DistanceLab: View {
     @State private var closed = 0.0
     @State private var count = 0
     @State private var granted = false
+    private let watchdog = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private var profile: Profile { store.data.current }
     private var status: String {
@@ -80,7 +81,7 @@ struct DistanceLab: View {
                 }
                 Text("Alert after \(Int(profile.delay))s · Repeat after \(Int(profile.repeatAfter))s")
                 Button("Set this distance") {
-                    if let position {
+                    if let position, ProcessInfo.processInfo.systemUptime - last < 1 {
                         draft = Profile(name: "", limit: position, delay: 5, repeatAfter: 90, custom: true)
                     }
                 }.disabled(!running || position == nil)
@@ -109,6 +110,12 @@ struct DistanceLab: View {
         .onChange(of: phase) { _, _ in sync() }
         .onChange(of: profile.id) { _, _ in warning = Hold(); tip = "" }
         .onChange(of: privacy) { _, _ in ignore = false; other = Hold() }
+        .onReceive(watchdog) { _ in
+            guard running, visible, phase == .active, draft == nil, last > 0,
+                  ProcessInfo.processInfo.systemUptime - last > 2 else { return }
+            position = nil
+            if reading.error == nil { reading = Reading(error: "Waiting for camera frames. Restart if needed.") }
+        }
         .onReceive(camera.$reading) { sample in
             if running && visible && phase == .active && draft == nil { process(sample) }
         }
